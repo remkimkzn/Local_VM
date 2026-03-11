@@ -1,59 +1,210 @@
-# DevOps Virtualization Lab  
-Локальная виртуализационная площадка для DevOps-практик на базе **KVM/QEMU + Cloud-Init**
+# KVM Local Cluster (Debian 13 + Cloud-Init)
 
-## 🛠 Технологический стек
-- Гипервизор: **KVM/QEMU + libvirt**  
-- Хост: **Debian**  
-- Гостевые ОС: **Debian 13 (trixie) cloud images**  
-- Автоматизация: **Cloud-Init**, Bash-скрипты  
-- Сеть: изолированная **NAT** (192.168.100.0/24) + DHCP  
-- Управление: **virsh**, **virt-install**
+Скрипт автоматически разворачивает локальный кластер виртуальных машин на базе **KVM/libvirt** с использованием **Debian 13 cloud image** и **cloud-init**.
 
-## ✅ Что реализовано
-- Установка и настройка KVM/QEMU + libvirt на Debian  
-- Создание изолированной сети **rem_net** (NAT + DHCP)  
-- Полная интеграция **Cloud-Init** (пользователи, SSH-ключи, hostname, пакеты)  
-- Автоматический запуск ВМ **master** с:  
-  - преднастроенным пользователем  
-  - доступом по SSH-ключу  
-  - статическим/динамическим IP в подсети  
-- Полноценное управление через **virsh** и SSH
+Проект предназначен для локальных DevOps-лабораторий:
 
-## 🔧 Приобретённые навыки
-- Работа с KVM/QEMU/libvirt  
-- Настройка виртуальных сетей (NAT, bridge)  
-- Автоматизация ВМ через Cloud-Init  
-- Управление дисковыми образами QCOW2  
-- Bash-скрипты для CI-подобных задач  
-- Снимки (snapshots), клонирование, резервное копирование ВМ
+* тестирование Ansible
+* обучение Kubernetes
+* эксперименты с Terraform
+* отработка сетевых конфигураций
 
-## 🚀 Планы развития
-1. Kubernetes кластер (3–5 нод)  
-2. Мониторинг: Prometheus + Grafana + Node Exporter  
-3. Конфигурация через **Ansible**  
-4. Локальный CI/CD (GitLab Runner / Jenkins / Woodpecker)  
-5. Terraform + local provider (опционально)
+---
 
-## 📘 Быстрый старт (README)
+# Архитектура
 
-```bash
-# Подготовка cloud-init iso
-cloud-localds seed.iso user-data.yaml meta-data.yaml
+После запуска создаётся 3 виртуальные машины.
 
-# Запуск через удобный скрипт
-./start-vm.sh
+| VM     | IP              |
+| ------ | --------------- |
+| master | 192.168.122.101 |
+| node-1 | 192.168.122.102 |
+| node-2 | 192.168.122.103 |
 
-# Основные команды virsh
-sudo virsh start master
-sudo virsh list --all
-sudo virsh shutdown master       # gracefully
-sudo virsh destroy master        # принудительно
+Сеть используется стандартная libvirt:
 
-# Снимки (рекомендуется перед экспериментами)
-sudo virsh snapshot-create-as master stable --description "Стабильное состояние"
-sudo virsh snapshot-list master
-sudo virsh snapshot-revert master stable
-sudo virsh snapshot-delete master stable
+```
+192.168.122.0/24
+```
 
-# Удаление (осторожно!)
-sudo virsh undefine master --remove-all-storage
+```
+Host
+ │
+ libvirt
+ │
+ ├── master 192.168.122.101
+ ├── node-1 192.168.122.102
+ └── node-2 192.168.122.103
+```
+
+Все машины создаются из одного **Debian 13 cloud image** через **backing qcow2 диски**, что экономит место на диске.
+
+---
+
+# Требования
+
+Debian / Ubuntu с установленными пакетами:
+
+```
+qemu-kvm
+libvirt-daemon-system
+virtinst
+cloud-image-utils
+wget
+nmap
+```
+
+Установка:
+
+```
+sudo apt update
+sudo apt install -y qemu-kvm libvirt-daemon-system virtinst cloud-image-utils wget nmap
+```
+
+Проверка libvirt:
+
+```
+sudo systemctl status libvirtd
+```
+
+---
+
+# Установка
+
+Клонировать репозиторий:
+
+```
+git clone https://github.com/username/kvm-local-cluster.git
+cd kvm-local-cluster
+```
+
+Сделать скрипт исполняемым:
+
+```
+chmod +x cluster.sh
+```
+
+---
+
+# Запуск
+
+Создание кластера:
+
+```
+./cluster.sh
+```
+
+Скрипт автоматически:
+
+1. скачает Debian cloud image
+2. создаст qcow2 диски
+3. сгенерирует cloud-init конфигурации
+4. создаст VM через virt-install
+5. назначит статические IP
+
+Время запуска: ~1-3 минуты.
+
+---
+
+# Подключение к VM
+
+Консоль через libvirt:
+
+```
+sudo virsh -c qemu:///system console master
+```
+
+Данные для входа:
+
+```
+login: debian
+password: debian123
+```
+
+Выход из консоли:
+
+```
+Ctrl + ]
+```
+
+---
+
+# SSH подключение
+
+После загрузки cloud-init:
+
+```
+ssh debian@192.168.122.101
+ssh debian@192.168.122.102
+ssh debian@192.168.122.103
+```
+
+Проверить доступность можно так:
+
+```
+sudo nmap -sn 192.168.122.0/24
+```
+
+---
+
+# Очистка кластера
+
+Удаление всех VM и дисков:
+
+```
+./cluster.sh 0
+```
+
+Будет удалено:
+
+* виртуальные машины
+* qcow2 диски
+* cloud-init ISO
+* временные файлы
+
+---
+
+# Структура проекта
+
+```
+.
+├── cluster.sh
+└── README.md
+```
+
+---
+
+# Что используется
+
+* KVM
+* libvirt
+* virt-install
+* cloud-init
+* Debian Cloud Images
+
+---
+
+# Возможные улучшения
+
+* SSH ключи вместо пароля
+* Terraform + libvirt provider
+* Ansible bootstrap
+* автоматическая установка Kubernetes
+* dynamic inventory
+
+---
+
+# Пример использования
+
+Этот кластер можно использовать как базу для:
+
+* Kubernetes lab
+* Ansible playbooks
+* CI/CD тестов
+* DevOps обучения
+
+---
+
+# Лицензия
+
+MIT
